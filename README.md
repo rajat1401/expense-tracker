@@ -31,44 +31,54 @@ INDmoney (off-the-shelf) for per-person depth → this script for the *couple* v
    ```
 3. **Create filter → Apply label: `bank-transactions`**. Tick "Also apply to matching conversations" so historical mail gets labeled too.
 
-### 3. Wife's forwarding (the "+wife" alias trick)
+### 3. Two-script setup (no forwarding)
 
-Apps Script can only read the Gmail that owns it. So wife's bank emails get forwarded to *your* Gmail, but to a `+wife` alias so we can tell them apart.
+Gmail forwarding was unreliable, so instead **each spouse runs their own copy of this script**, both writing to the **same shared Sheet**. Apps Script can only read the Gmail of the account it lives in, so this is the clean way to cover both inboxes.
 
-1. In **wife's** Gmail → Settings → Forwarding → add your address as `yourname+wife@gmail.com` (Gmail ignores `+suffix` for delivery but it stays visible in headers).
-2. Wife's Gmail → create a filter with the same From-list as above → **Forward to: `yourname+wife@gmail.com`** and **Apply label: `bank-transactions`** (optional, just so she can see them on her side too).
-3. On your side, no extra filter needed — your inbox-level `bank-transactions` filter catches them because the original `From:` is preserved.
+1. **Share the Sheet** with your wife's Google account as an **Editor**.
+2. Grab the Sheet's **ID** from its URL: `docs.google.com/spreadsheets/d/`**`<SHEET_ID>`**`/edit`.
+3. In **wife's** Google account, create a **standalone** Apps Script project (script.google.com → New project), and add the same six `.gs` files + `appsscript.json`.
+4. In **wife's** Gmail, set up the same `bank-transactions` label + filter as step 2 above, over her own bank senders.
 
-If your Gmail handle is something other than `wife` after the `+`, set Script Property `WIFE_ALIAS_TAG` to whatever tag you used.
+Both scripts point at the same Sheet via the `SHEET_ID` property (next step), so all transactions land in one place. The `OWNER` property tags whose card each row came from.
 
 ### 4. Script Properties
 
-In the Apps Script editor → **Project Settings → Script properties**. Add:
+In **each** Apps Script editor → **Project Settings → Script properties**:
 
-| Key | Value |
-|---|---|
-| `ANTHROPIC_API_KEY` | Your Anthropic API key (for the categorization fallback). Optional — without it, unrecognized merchants stay `Uncategorized`. |
-| `DIGEST_RECIPIENTS` | Comma-separated emails for the 9pm digest. Default: script owner. |
-| `WIFE_ALIAS_TAG` | The bit after `+` in the alias. Default: `wife`. |
-| `TELEGRAM_BOT_TOKEN` | Optional — if set with `TELEGRAM_CHAT_ID`, digest also goes to Telegram. |
-| `TELEGRAM_CHAT_ID` | Optional. |
+| Key | Your project | Wife's project |
+|---|---|---|
+| `SHEET_ID` | the shared Sheet's id | **same** id |
+| `OWNER` | `you` | `wife` |
+| `ANTHROPIC_API_KEY` | your key (optional — without it, unknown merchants stay `Uncategorized`) | same or hers |
+| `DIGEST_RECIPIENTS` | comma-separated emails for the 9pm digest | *(leave unset — digest runs only on your side)* |
+| `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` | optional, your side only | — |
+
+> If you ever go back to a single container-bound script, leave `SHEET_ID` unset and it falls back to the bound Sheet.
 
 ### 5. Authorize and install triggers
 
-1. In the editor, pick `ingest` from the function dropdown and click **Run**. Google asks you to authorize Gmail, Sheets, and external requests. Approve.
-2. Confirm the `transactions` and `merchant_rules` tabs appeared. Check the Sheet — it should have parsed any bank email from the last 3 days.
-3. Now pick `installTriggers` and click **Run**. This sets up:
-   - `ingest` every 15 minutes
-   - `digest` daily at 21:00 IST
+**Your project:**
+1. Pick `ingest` → **Run**. Authorize Gmail, Sheets, and external requests. (Because we now open the Sheet by id, the scope is full `spreadsheets`, not `currentonly` — re-authorize if you'd run an older version.)
+2. Confirm rows landed in the shared Sheet (it auto-creates the `transactions` and `merchant_rules` tabs on first run).
+3. Pick `installTriggers` → **Run** (ingest every 15m **+** daily digest 21:00 IST).
 
-You can verify under **Triggers** (clock icon in the left sidebar).
+**Wife's project:**
+1. Pick `ingest` → **Run**, authorize. Confirm her transactions appear in the **same** Sheet, tagged `paid_by = wife`.
+2. Pick `installIngestOnly` → **Run** (ingest every 15m, **no digest** — otherwise you'd both get a duplicate digest email).
+
+Verify both under **Triggers** (clock icon, left sidebar).
 
 ## Daily life
 
 - **New transaction → row in Sheet within 15 minutes**, with category and `shared` flag.
 - **9pm digest** mails both of you a daily summary.
+- **Sunday 20:30 digest** mails a weekly summary with a category breakdown (runs from your project only).
 - **Hand-edits** in the Sheet stick (script never modifies existing rows, only appends new ones).
-- **Misses or wrong categories** → add a row to `merchant_rules` (`merchant_pattern, category, shared`). Patterns are case-insensitive substring by default; wrap in `/.../` for regex.
+- **Misses or wrong categories** → add a row to `merchant_rules` (`merchant_pattern, category, shared`). Patterns are case-insensitive substring by default; wrap in `/.../` for regex (e.g. `/\bola\b/i` to avoid matching inside unrelated words). Rules are matched against merchant, account, **and** the email subject/body, so they catch cases where merchant extraction itself came out generic.
+- Categories out of the box: Furniture, Appliances, Groceries, Rent, Utilities (bills), Eating Out (dining), Transport, Shopping, Health, Entertainment, Fuel, Personal, Uncategorized.
+- **Already had the sheet running before these categories existed?** Run `addDefaultRules()` once (from either project) — it appends the newer seed rules without touching or duplicating anything you added yourself.
+- If categorization is still too hit-or-miss for your merchant mix, set `ANTHROPIC_API_KEY` in Script Properties — it's the batched LLM fallback for anything the rules don't catch (it now also sees the email subject, not just the extracted merchant name).
 - **Unparsed bank emails** end up labeled `bank-transactions/unparsed` so you can spot them. Add a new parser branch in `Parsers.gs` for any sender that shows up there often.
 
 ## Verification checklist
@@ -79,8 +89,8 @@ Walk through these the first day:
 2. **Email coverage** — in both Gmails search `from:(alerts OR estatement OR cards OR txn OR noreply) newer_than:7d`. Turn on email alerts in net-banking for anything missing. Enable GPay receipt emails in GPay → Settings → Notifications.
 3. **Filter retroactive apply** — confirm `bank-transactions` label catches your last 7 days of bank mail.
 4. **One-transaction end-to-end** — UPI ₹10 to each other, wait for emails, run `ingest` manually, confirm one row appears with correct fields and the Gmail thread gets `bank-transactions/processed`. Run `ingest` again — no duplicate row.
-5. **Forward test** — have wife forward one bank email, confirm row appears with `paid_by = wife`.
-6. **Digest dry-run** — run `digest` manually, confirm the email arrives and totals match the Sheet for today.
+5. **Two-script test** — run `ingest` in wife's project, confirm a row lands in the **shared** Sheet with `paid_by = wife`. Run `ingest` in both projects back-to-back and confirm no duplicate/overwritten rows.
+6. **Digest dry-run** — run `digest` manually, confirm the email arrives and totals match the Sheet for today. If it emails ₹0 despite rows being in the Sheet, run `debugDigest` from the editor and open View → Logs: it prints the sheet's timezone, today's IST prefix, and how each recent date cell parses so you can see where the mismatch is.
 7. **One-week shakeout** — audit for duplicates (same txn via CC alert + statement email), uncategorized rows (promote to `merchant_rules`), and reconcile weekly total against INDmoney — should be within ~5%.
 
 ## When to push to Splitwise
@@ -92,7 +102,7 @@ Not required for v1. If the manual `shared` settling-up math gets annoying, add 
 - `Config.gs` — sender→account map, categories, Script Properties accessors
 - `Parsers.gs` — per-bank regex parsers, body/subject/amount/merchant extraction
 - `Categorizer.gs` — rules-first, Anthropic Haiku batched fallback
-- `Ingest.gs` — main scan loop, dedupe via SHA-256 id, append-only, labels processed threads, infers `paid_by` from `+wife` alias
-- `Digest.gs` — 21:00 IST daily summary in INR with Indian numbering
-- `Triggers.gs` — `installTriggers()` / `uninstallTriggers()`
+- `Ingest.gs` — main scan loop, dedupe via SHA-256 id, concurrency-safe `appendRow`, labels processed threads, tags `paid_by` from the `OWNER` property, `addDefaultRules()` to backfill new rule seeds
+- `Digest.gs` — 21:00 IST daily + Sunday 20:30 IST weekly summaries in INR with Indian numbering and a category breakdown; compares real Date timestamps (not string prefixes)
+- `Triggers.gs` — `installTriggers()` (you: ingest + daily + weekly) / `installIngestOnly()` (wife: ingest only) / `uninstallTriggers()`
 - `appsscript.json` — Asia/Kolkata timezone, scopes

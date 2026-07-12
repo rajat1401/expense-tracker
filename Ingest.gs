@@ -26,7 +26,7 @@ function ingest(days) {
   const rows = [];
   const msgsParsed = [];
   const msgsUnparsed = [];
-  const wifeAlias = getWifeAliasTag_();
+  const owner = getOwner_();
   const seenIds = loadExistingIds_();
 
   for (const thread of threads) {
@@ -35,7 +35,7 @@ function ingest(days) {
       if (isRefund_(msg)) { msgsParsed.push(msg); continue; }
       const parsed = parseMessage_(msg);
       if (!parsed) { msgsUnparsed.push(msg); continue; }
-      const paidBy = inferPaidBy_(msg, wifeAlias);
+      const paidBy = owner;
       const id = makeId_(extractEmail_(msg.getFrom()), parsed.date, parsed.amount, parsed.merchant);
       if (seenIds[id]) { msgsParsed.push(msg); continue; }
       seenIds[id] = true;
@@ -73,7 +73,7 @@ function ingest(days) {
 }
 
 function ensureSheets_() {
-  const ss = SpreadsheetApp.getActive();
+  const ss = ss_();
   let tx = ss.getSheetByName(SHEET_TRANSACTIONS);
   if (!tx) {
     tx = ss.insertSheet(SHEET_TRANSACTIONS);
@@ -90,37 +90,116 @@ function ensureSheets_() {
 }
 
 function seedRules_(sh) {
-  const seed = [
-    ['urban ladder',   'Furniture',   true],
-    ['pepperfry',      'Furniture',   true],
-    ['ikea',           'Furniture',   true],
-    ['woodenstreet',   'Furniture',   true],
-    ['nilkamal',       'Furniture',   true],
-    ['croma',          'Appliances',  true],
-    ['reliance digital','Appliances', true],
-    ['vijay sales',    'Appliances',  true],
-    ['bigbasket',      'Groceries',   true],
-    ['zepto',          'Groceries',   true],
-    ['blinkit',        'Groceries',   true],
-    ['dmart',          'Groceries',   true],
-    ['swiggy instamart','Groceries',  true],
-    ['swiggy',         'Eating Out',  false],
-    ['zomato',         'Eating Out',  false],
-    ['uber',           'Transport',   false],
-    ['rapido',         'Transport',   false],
-    ['ola',            'Transport',   false],
-    ['namma metro',    'Transport',   false],
-    ['bescom',         'Utilities',   true],
-    ['bwssb',          'Utilities',   true],
-    ['airtel',         'Utilities',   true],
-    ['jio',            'Utilities',   true],
-    ['act fibernet',   'Utilities',   true],
+  for (const r of defaultRuleSeed_()) sh.appendRow(r);
+}
+
+function defaultRuleSeed_() {
+  return [
+    // Furniture / Appliances (setup-phase, shared)
+    ['urban ladder',    'Furniture',    true],
+    ['pepperfry',       'Furniture',    true],
+    ['ikea',            'Furniture',    true],
+    ['woodenstreet',    'Furniture',    true],
+    ['nilkamal',        'Furniture',    true],
+    ['croma',           'Appliances',   true],
+    ['reliance digital','Appliances',   true],
+    ['vijay sales',     'Appliances',   true],
+    // Groceries (shared)
+    ['bigbasket',       'Groceries',    true],
+    ['zepto',           'Groceries',    true],
+    ['blinkit',         'Groceries',    true],
+    ['dmart',           'Groceries',    true],
+    ['jiomart',         'Groceries',    true],
+    ['more supermarket','Groceries',    true],
+    ["nature's basket", 'Groceries',    true],
+    ['swiggy instamart','Groceries',    true],
+    // Eating out / dining (personal by default)
+    ['swiggy',          'Eating Out',   false],
+    ['zomato',          'Eating Out',   false],
+    ['dominos',         'Eating Out',   false],
+    ['mcdonald',        'Eating Out',   false],
+    ['kfc',             'Eating Out',   false],
+    ['starbucks',       'Eating Out',   false],
+    ['cafe coffee day', 'Eating Out',   false],
+    ['barbeque nation', 'Eating Out',   false],
+    ['faasos',          'Eating Out',   false],
+    ['box8',            'Eating Out',   false],
+    // Bills / utilities (shared)
+    ['bescom',          'Utilities',    true],
+    ['bwssb',           'Utilities',    true],
+    ['airtel',          'Utilities',    true],
+    ['jio',             'Utilities',    true],
+    ['vodafone idea',   'Utilities',    true],
+    ['/\\bvi\\b/i',     'Utilities',    true],
+    ['act fibernet',    'Utilities',    true],
+    ['hathway',         'Utilities',    true],
+    ['tata sky',        'Utilities',    true],
+    ['tatasky',         'Utilities',    true],
+    ['indane',          'Utilities',    true],
+    ['bbps',            'Utilities',    true],
+    // Fuel (personal by default)
+    ['indianoil',       'Fuel',         false],
+    ['indian oil',      'Fuel',         false],
+    ['hpcl',            'Fuel',         false],
+    ['bharat petroleum','Fuel',         false],
+    ['bpcl',            'Fuel',         false],
+    ['iocl',            'Fuel',         false],
+    ['shell',           'Fuel',         false],
+    // Transport (personal by default)
+    ['uber',            'Transport',    false],
+    ['rapido',          'Transport',    false],
+    ['/\\bola\\b/i',    'Transport',    false],
+    ['namma metro',     'Transport',    false],
+    ['irctc',           'Transport',    false],
+    ['redbus',          'Transport',    false],
+    // Shopping (personal by default)
+    ['amazon',          'Shopping',     false],
+    ['flipkart',        'Shopping',     false],
+    ['myntra',          'Shopping',     false],
+    ['ajio',            'Shopping',     false],
+    ['nykaa',           'Shopping',     false],
+    ['meesho',          'Shopping',     false],
+    ['tata cliq',       'Shopping',     false],
+    // Health (personal by default)
+    ['apollo pharmacy', 'Health',       false],
+    ['netmeds',         'Health',       false],
+    ['1mg',             'Health',       false],
+    ['pharmeasy',       'Health',       false],
+    ['practo',          'Health',       false],
+    ['cultfit',         'Health',       false],
+    ['cult.fit',        'Health',       false],
+    // Entertainment (personal by default)
+    ['netflix',         'Entertainment',false],
+    ['amazon prime',    'Entertainment',false],
+    ['hotstar',         'Entertainment',false],
+    ['spotify',         'Entertainment',false],
+    ['bookmyshow',      'Entertainment',false],
+    ['sonyliv',         'Entertainment',false],
+    ['zee5',            'Entertainment',false],
   ];
-  for (const r of seed) sh.appendRow(r);
+}
+
+// Idempotently backfills any new seed rules that aren't already in
+// merchant_rules (matched case-insensitively on merchant_pattern). Safe to
+// re-run — never touches or duplicates rules you've added yourself. Use this
+// after upgrading the script to pick up newly added category coverage.
+function addDefaultRules() {
+  ensureSheets_();
+  const sh = ss_().getSheetByName(SHEET_RULES);
+  const existing = sh.getDataRange().getValues().slice(1)
+    .map(r => String(r[0] || '').trim().toLowerCase());
+  let added = 0;
+  for (const r of defaultRuleSeed_()) {
+    if (existing.indexOf(r[0].toLowerCase()) >= 0) continue;
+    sh.appendRow(r);
+    added++;
+  }
+  Logger.log('addDefaultRules: added ' + added + ' new rule(s).');
+  return added;
 }
 
 function loadExistingIds_() {
-  const sh = SpreadsheetApp.getActive().getSheetByName(SHEET_TRANSACTIONS);
+  const sh = ss_().getSheetByName(SHEET_TRANSACTIONS);
   const last = sh.getLastRow();
   if (last < 2) return {};
   const ids = sh.getRange(2, 1, last - 1, 1).getValues();
@@ -130,21 +209,27 @@ function loadExistingIds_() {
 }
 
 function appendRows_(rows) {
-  const sh = SpreadsheetApp.getActive().getSheetByName(SHEET_TRANSACTIONS);
-  const values = rows.map(r => [
-    r.id,
-    Utilities.formatDate(r.date, TZ, "yyyy-MM-dd HH:mm"),
-    r.amount,
-    r.merchant,
-    r.account,
-    r.category || 'Uncategorized',
-    r.paid_by,
-    r.shared === true,
-    r.raw_subject,
-    r.raw_snippet,
-    r.message_id,
-  ]);
-  sh.getRange(sh.getLastRow() + 1, 1, values.length, TX_HEADER.length).setValues(values);
+  const sh = ss_().getSheetByName(SHEET_TRANSACTIONS);
+  // appendRow() is serialized server-side, so two scripts (yours + wife's)
+  // writing to the same Sheet won't overwrite each other's rows.
+  for (const r of rows) {
+    sh.appendRow([
+      r.id,
+      r.date, // real Date object — Sheets stores/displays it as a datetime;
+              // writing a formatted string here gets silently re-parsed by
+              // Sheets into a Date anyway, which broke string-prefix date
+              // comparisons in Digest.gs. Compare by timestamp instead (see rowsInRange_).
+      r.amount,
+      r.merchant,
+      r.account,
+      r.category || 'Uncategorized',
+      r.paid_by,
+      r.shared === true,
+      r.raw_subject,
+      r.raw_snippet,
+      r.message_id,
+    ]);
+  }
 }
 
 function makeId_(sender, date, amount, merchant) {
@@ -156,16 +241,6 @@ function makeId_(sender, date, amount, merchant) {
     h += (b < 16 ? '0' : '') + b.toString(16);
   }
   return h.slice(0, 16);
-}
-
-function inferPaidBy_(msg, wifeAliasTag) {
-  // If the email was delivered to your+<wifeAliasTag>@gmail.com, it came from wife's forward.
-  const rawTo = msg.getTo() || '';
-  const headers = (msg.getRawContent() || '').split('\n').slice(0, 50).join('\n');
-  const delivered = (headers.match(/^Delivered-To:\s*(.+)$/im) || [])[1] || '';
-  const target = (rawTo + ' ' + delivered).toLowerCase();
-  if (target.indexOf('+' + wifeAliasTag.toLowerCase() + '@') >= 0) return PAID_BY_WIFE;
-  return PAID_BY_YOU;
 }
 
 function getOrCreateLabel_(name) {

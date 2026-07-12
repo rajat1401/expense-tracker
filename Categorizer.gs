@@ -1,7 +1,7 @@
 // Categorizer.gs — apply merchant_rules first, then Anthropic Haiku for leftovers.
 
 function loadRules_() {
-  const sh = SpreadsheetApp.getActive().getSheetByName(SHEET_RULES);
+  const sh = ss_().getSheetByName(SHEET_RULES);
   if (!sh) return [];
   const range = sh.getDataRange().getValues();
   if (range.length < 2) return [];
@@ -25,14 +25,19 @@ function loadRules_() {
 
 function applyRules_(rows, rules) {
   // Mutates rows: sets category + shared when a rule matches. Returns unmatched indices.
+  // Matches against merchant + account + the email subject/snippet — merchant
+  // extraction from bank emails is often imperfect (falls back to generic
+  // strings like "HDFC txn"), but the raw subject/body usually names the
+  // merchant clearly, so searching that text catches far more rules.
   const unmatched = [];
   for (let i = 0; i < rows.length; i++) {
     const r = rows[i];
-    const hay = (r.merchant + ' ' + r.account).toLowerCase();
+    const combined = [r.merchant, r.account, r.raw_subject, r.raw_snippet].filter(Boolean).join(' ');
+    const hay = combined.toLowerCase();
     let hit = null;
     for (const rule of rules) {
       if (rule.regex) {
-        if (rule.regex.test(r.merchant) || rule.regex.test(r.account)) { hit = rule; break; }
+        if (rule.regex.test(combined)) { hit = rule; break; }
       } else if (hay.indexOf(rule.pattern.toLowerCase()) >= 0) {
         hit = rule; break;
       }
@@ -67,6 +72,7 @@ function categorizeWithLLM_(rows, unmatchedIdx) {
       merchant: rows[i].merchant,
       account: rows[i].account,
       amount: rows[i].amount,
+      subject: rows[i].raw_subject,
     }));
     const result = callAnthropic_(key, batch);
     if (!result) continue;
@@ -90,6 +96,8 @@ function callAnthropic_(key, batch) {
   const sys =
     'You categorize Indian household expenses for a couple setting up a new home in Bangalore.\n' +
     'Allowed categories: ' + CATEGORIES.join(', ') + '.\n' +
+    'Each item includes the email subject, which often names the merchant or ' +
+    'purpose more clearly than the extracted merchant field — use it.\n' +
     'Mark shared=true when the expense is for the household (furniture, groceries, rent, utilities, ' +
     'appliances, home services). Mark shared=false for personal items (individual meals, personal ' +
     'transport, personal shopping). When unsure, prefer shared=false.\n' +

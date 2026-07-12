@@ -37,7 +37,8 @@ const SENDER_TO_ACCOUNT = {
 
 const CATEGORIES = [
   'Furniture', 'Appliances', 'Groceries', 'Rent', 'Utilities',
-  'Eating Out', 'Transport', 'Personal', 'Uncategorized'
+  'Eating Out', 'Transport', 'Shopping', 'Health', 'Entertainment', 'Fuel',
+  'Personal', 'Uncategorized'
 ];
 
 // Default shared-by-category. merchant_rules sheet can override per-merchant.
@@ -49,6 +50,10 @@ const SHARED_BY_DEFAULT = {
   'Utilities': true,
   'Eating Out': false,
   'Transport': false,
+  'Shopping': false,
+  'Health': false,
+  'Entertainment': false,
+  'Fuel': false,
   'Personal': false,
   'Uncategorized': false,
 };
@@ -62,7 +67,25 @@ function prop_(key, fallback) {
 }
 
 function getAnthropicKey_() { return prop_('ANTHROPIC_API_KEY', ''); }
-function getWifeAliasTag_() { return prop_('WIFE_ALIAS_TAG', 'wife'); }
+
+// OWNER tags every row this script writes as paid_by. Set to "you" in your
+// project and "wife" in hers (Project Settings → Script properties).
+function getOwner_() { return prop_('OWNER', PAID_BY_YOU); }
+
+// The shared Sheet. Both scripts must point at the SAME spreadsheet id
+// (the long string in its URL: docs.google.com/spreadsheets/d/<SHEET_ID>/edit).
+// If unset, falls back to the container-bound sheet (your original setup).
+function ss_() {
+  const id = prop_('SHEET_ID', '');
+  if (id) return SpreadsheetApp.openById(id);
+  const bound = SpreadsheetApp.getActive();
+  if (bound) return bound;
+  throw new Error(
+    'SHEET_ID Script Property is not set and this is a standalone script with no bound Sheet. ' +
+    'Go to Project Settings → Script properties and add SHEET_ID = <your shared Sheet id>.'
+  );
+}
+
 function getDigestRecipients_() {
   // Comma-separated emails. Defaults to script owner if unset.
   return prop_('DIGEST_RECIPIENTS', Session.getActiveUser().getEmail());
